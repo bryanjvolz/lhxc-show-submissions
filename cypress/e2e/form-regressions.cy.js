@@ -10,6 +10,9 @@ describe('Submission form regressions', () => {
       doc.body.innerHTML = `
         <div id="step1">
           <form id="showSubmissionStep1">
+            <formgroup class="random-bg"></formgroup>
+            <formgroup class="random-bg"></formgroup>
+            <formgroup class="random-bg"></formgroup>
             <input id="booking_name" name="booking_name" value="Organizer">
             <div id="booking_email_group"><input id="booking_email"></div>
             <input id="venue_name" name="venue_name" value="Venue">
@@ -27,16 +30,45 @@ describe('Submission form regressions', () => {
           </form>
         </div>
         <div id="step2"><div id="submissionReview"></div>
+          <div id="submissionImages" class="review-images"></div>
           <button type="button" class="back-button">Back</button>
           <button type="button" class="submit-button">Submit Show</button>
         </div>`
     })
-    cy.readFile('src/js/form.js').then(source => {
+    cy.readFile('dist/css/style.min.css').then(css => {
+      cy.document().then(doc => {
+        const style = doc.createElement('style')
+        style.textContent = css
+        doc.head.append(style)
+      })
+    })
+    cy.readFile('dist/js/form.min.js').then(source => {
       cy.window().then(win => {
         win.showSubmissions = { ajaxurl: '/admin-ajax.php', nonce: 'test' }
-        win.eval(source)
-        win.document.dispatchEvent(new win.Event('DOMContentLoaded'))
+        const random = win.Math.random
+        let index = 0
+        win.Math.random = () => [0, 0.5, 0.999][index++ % 3]
+        try {
+          win.eval(source)
+          win.document.dispatchEvent(new win.Event('DOMContentLoaded'))
+        } finally {
+          win.Math.random = random
+        }
       })
+    })
+  })
+
+  it('assigns a slight rotation independently to each form block', () => {
+    cy.get('#showSubmissionStep1 .random-bg').should('have.length', 3).then(blocks => {
+      const rotations = Array.from(blocks, block => {
+        const value = block.style.getPropertyValue('--rotate-amt')
+        expect(value).to.match(/^-?\d+(\.\d+)?deg$/)
+        const angle = parseFloat(value)
+        expect(angle).to.be.within(-0.85, 0.85)
+        expect(parseFloat(block.ownerDocument.defaultView.getComputedStyle(block).rotate)).to.be.closeTo(angle, 0.0001)
+        return angle
+      })
+      expect(new Set(rotations).size).to.be.greaterThan(1)
     })
   })
 
@@ -47,14 +79,18 @@ describe('Submission form regressions', () => {
     ], { force: true })
     cy.get('#imagePreview img').should('have.length', 2)
     cy.get('#showSubmissionStep1').submit()
-    cy.get('.review-images img').should('have.length', 2).should(images => {
+    cy.get('#submissionImages img').should('have.length', 2).should(images => {
       images.each((index, image) => expect(image.naturalWidth).to.be.greaterThan(0))
     })
     cy.get('.back-button').click()
     cy.get('.remove-image').first().click()
     cy.get('#showSubmissionStep1').submit()
-    cy.get('.review-images img').should('have.length', 1)
+    cy.get('#submissionImages img').should('have.length', 1)
       .and('have.attr', 'alt', 'Flyer preview: test-flyer-1.jpeg')
+    cy.get('.back-button').click()
+    cy.get('.remove-image').click()
+    cy.get('#showSubmissionStep1').submit()
+    cy.get('#submissionImages img').should('not.exist')
   })
 
   it('reports an unexpected server response without a JSON parse alert', () => {
@@ -91,6 +127,7 @@ describe('Submission form regressions', () => {
     })
     cy.get('@alert').should('have.been.calledWith', 'Show submission received successfully!')
     cy.get('#imagePreview img').should('not.exist')
+    cy.get('#submissionImages img').should('not.exist')
     cy.get('#step2').should('not.have.class', 'show')
   })
 })

@@ -164,7 +164,7 @@ $events_calendar_active = class_exists( 'Tribe__Events__Main' );
 										$offset   = $timezone->getOffset( new DateTime() );
 										$tz_abbr  = ( new DateTime( 'now', $timezone ) )->format( 'T' );
 
-										$selected = ( date_default_timezone_get() === $tz['zone'] ) ? 'selected' : '';
+										$selected = ( 'America/Kentucky/Louisville' === $tz['zone'] ) ? 'selected' : '';
 
 										printf(
 											'<option value="%s" data-utc-offset="%s" %s>%s (%s)</option>',
@@ -179,7 +179,7 @@ $events_calendar_active = class_exists( 'Tribe__Events__Main' );
 									}
 								}
 							} catch ( Exception $e ) {
-								echo '<option value="America/Kentucky/Louisville">Louisville Time (EDT)</option>';
+								echo '<option value="America/Kentucky/Louisville" selected>Louisville Time</option>';
 							}
 							?>
 						</select>
@@ -251,6 +251,7 @@ $events_calendar_active = class_exists( 'Tribe__Events__Main' );
 	<div class="form-step" id="step2">
 		<h2>Review Your Submission</h2>
 		<div id="submissionReview"></div>
+		<div id="submissionImages" class="review-images"></div>
 		<div class="button-group">
 			<button type="button" class="back-button">Back to Edit</button>
 			<button type="button" class="submit-button">Submit Show</button>

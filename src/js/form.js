@@ -6,12 +6,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const step2 = document.getElementById('step2');
   const input = document.getElementById('images');
   const preview = document.getElementById('imagePreview');
+  const reviewImages = document.getElementById('submissionImages');
   const dropZone = document.getElementById('dropZone');
   const address = document.getElementById('venue_address_input');
   const addressGroup = document.getElementById('venue_address_group');
   const venue = document.getElementById('venue_name');
   const booking = document.getElementById('booking_name');
   let files = [];
+
+  form.querySelectorAll('.random-bg').forEach(element => {
+    element.style.setProperty('--rotate-amt', `${Math.random() * 1.7 - 0.85}deg`);
+  });
 
   function syncFiles() {
     const transfer = new DataTransfer();
@@ -135,17 +140,16 @@ document.addEventListener('DOMContentLoaded', () => {
       row.textContent = `${label}: ${value}`;
       fields.append(row);
     });
-    const images = document.createElement('div');
-    images.className = 'review-images';
+    reviewImages.replaceChildren();
     files.forEach(file => {
       const image = document.createElement('img');
       const url = URL.createObjectURL(file);
       image.alt = `Flyer preview: ${file.name}`;
       image.onload = image.onerror = () => URL.revokeObjectURL(url);
       image.src = url;
-      images.append(image);
+      reviewImages.append(image);
     });
-    content.append(fields, images);
+    content.append(fields);
     review.append(content);
     step1.hidden = true;
     step2.classList.add('show');
@@ -174,6 +178,7 @@ document.addEventListener('DOMContentLoaded', () => {
       form.reset();
       files = [];
       syncFiles();
+      reviewImages.replaceChildren();
       updateOrganizer();
       updateVenue();
       step2.classList.remove('show');

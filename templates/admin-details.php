@@ -1,6 +1,6 @@
 <?php if ( ! defined( 'ABSPATH' ) ) {
 	exit;}
-wp_enqueue_style( 'admin', show_submissions_get_asset_url( 'css/admin_style.min.css' ), array(), '1.0.1' );
+wp_enqueue_style( 'admin', show_submissions_get_asset_url( 'css/admin_style.min.css' ), array(), SHOW_SUBMISSIONS_DEV_MODE ? null : md5_file( SHOW_SUBMISSIONS_PATH . 'dist/css/admin_style.min.css' ) );
 ?>
 
 <div class="wrap">
@@ -156,7 +156,7 @@ wp_enqueue_style( 'admin', show_submissions_get_asset_url( 'css/admin_style.min.
 				<td>
 					<select id="status" name="status">
 						<?php
-						$statuses       = array( 'New', 'Edited', 'Approved', 'Archived' );
+						$statuses       = Show_Submissions_Admin::STATUSES;
 						$current_status = isset( $submission->status ) && $submission->status ? $submission->status : 'New';
 						foreach ( $statuses as $st ) {
 							printf( '<option value="%s" %s>%s</option>', esc_attr( $st ), selected( $current_status, $st, false ), esc_html( $st ) );

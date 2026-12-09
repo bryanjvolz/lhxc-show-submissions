@@ -48,14 +48,14 @@ class Show_Submissions_Block {
 			'show-submissions-form',
 			show_submissions_get_asset_url( 'js/form.min.js' ),
 			$api_key ? array( 'jquery', 'google-places' ) : array( 'jquery' ),
-			'1.0.1',
+			SHOW_SUBMISSIONS_DEV_MODE ? null : md5_file( SHOW_SUBMISSIONS_PATH . 'dist/js/form.min.js' ),
 			true
 		);
 		wp_enqueue_style(
 			'show-submissions-style',
 			show_submissions_get_asset_url( 'css/style.min.css' ),
 			array(),
-			'1.0.1'
+			SHOW_SUBMISSIONS_DEV_MODE ? null : md5_file( SHOW_SUBMISSIONS_PATH . 'dist/css/style.min.css' )
 		);
 
 		// Add this code to localize the script

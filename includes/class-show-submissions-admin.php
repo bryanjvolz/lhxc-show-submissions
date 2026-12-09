@@ -4,6 +4,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class Show_Submissions_Admin {
+	public const STATUSES = array( 'New', 'Edited', 'Approved', 'Archived' );
 	private $details_hook;
 
 	public function __construct() {
@@ -11,6 +12,7 @@ class Show_Submissions_Admin {
 		add_action( 'admin_menu', array( $this, 'decorate_menu_with_new_count' ), 99 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );
 		add_action( 'wp_ajax_update_submission_approval', array( $this, 'update_submission_approval' ) );
+		add_action( 'wp_ajax_bulk_update_submission_status', array( $this, 'bulk_update_submission_status' ) );
 		add_action( 'wp_ajax_delete_submission', array( $this, 'delete_submission' ) );
 	}
 
@@ -79,7 +81,7 @@ class Show_Submissions_Admin {
 			return new WP_Error( 'not_found', 'Submission not found.' );
 		}
 		$status = sanitize_text_field( wp_unslash( $_POST['status'] ?? '' ) );
-		if ( ! in_array( $status, array( 'New', 'Edited', 'Approved', 'Archived' ), true ) ) {
+		if ( ! in_array( $status, self::STATUSES, true ) ) {
 			return new WP_Error( 'invalid_status', 'Invalid submission status.' );
 		}
 		$approved = isset( $_POST['approved'] );
@@ -152,8 +154,8 @@ class Show_Submissions_Admin {
 		if ( ! in_array( $hook, array( 'toplevel_page_show-submissions', $this->details_hook ), true ) ) {
 			return;
 		}
-		wp_enqueue_style( 'show-submissions-admin', show_submissions_get_asset_url( 'css/admin_style.min.css' ), array(), '1.0.1' );
-		wp_enqueue_script( 'show-submissions-admin', show_submissions_get_asset_url( 'js/admin.min.js' ), array( 'jquery' ), '1.0.1', true );
+		wp_enqueue_style( 'show-submissions-admin', show_submissions_get_asset_url( 'css/admin_style.min.css' ), array(), SHOW_SUBMISSIONS_DEV_MODE ? null : md5_file( SHOW_SUBMISSIONS_PATH . 'dist/css/admin_style.min.css' ) );
+		wp_enqueue_script( 'show-submissions-admin', show_submissions_get_asset_url( 'js/admin.min.js' ), array( 'jquery' ), SHOW_SUBMISSIONS_DEV_MODE ? null : md5_file( SHOW_SUBMISSIONS_PATH . 'dist/js/admin.min.js' ), true );
 		wp_localize_script(
 			'show-submissions-admin',
 			'showSubmissionsAdmin',
@@ -166,11 +168,79 @@ class Show_Submissions_Admin {
 
 	public function render_admin_page() {
 		global $wpdb;
-		$submissions = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i ORDER BY created_at DESC', $wpdb->prefix . 'lhxc_show_submissions' ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Filters only read submissions.
+		$filters = wp_unslash( $_GET );
+		$status  = isset( $filters['submission_status'] ) && is_string( $filters['submission_status'] ) ? sanitize_text_field( $filters['submission_status'] ) : '';
+		$from    = isset( $filters['submitted_from'] ) && is_string( $filters['submitted_from'] ) ? sanitize_text_field( $filters['submitted_from'] ) : '';
+		$to      = isset( $filters['submitted_to'] ) && is_string( $filters['submitted_to'] ) ? sanitize_text_field( $filters['submitted_to'] ) : '';
+		$error   = '';
+		if ( ( isset( $filters['submission_status'] ) && ! is_string( $filters['submission_status'] ) ) || ( isset( $filters['submitted_from'] ) && ! is_string( $filters['submitted_from'] ) ) || ( isset( $filters['submitted_to'] ) && ! is_string( $filters['submitted_to'] ) ) || ( '' !== $status && ! in_array( $status, self::STATUSES, true ) ) ) {
+			$error = 'Invalid filter value.';
+		}
+		$from_date = preg_match( '/^\d{4}-\d{2}-\d{2}$/D', $from ) ? DateTimeImmutable::createFromFormat( '!Y-m-d', $from ) : false;
+		$to_date   = preg_match( '/^\d{4}-\d{2}-\d{2}$/D', $to ) ? DateTimeImmutable::createFromFormat( '!Y-m-d', $to ) : false;
+		if ( ( '' !== $from && ( ! $from_date || $from_date->format( 'Y-m-d' ) !== $from ) ) || ( '' !== $to && ( ! $to_date || $to_date->format( 'Y-m-d' ) !== $to ) ) || ( $from_date && $to_date && $from_date > $to_date ) ) {
+			$error = 'Enter a valid submitted date range.';
+		}
+		$submissions = array();
+		if ( ! $error ) {
+			$query  = 'SELECT * FROM %i WHERE 1=1';
+			$params = array( $wpdb->prefix . 'lhxc_show_submissions' );
+			if ( '' !== $status ) {
+				$query   .= ' AND status = %s';
+				$params[] = $status;
+			}
+			if ( $from_date ) {
+				$query   .= ' AND created_at >= %s';
+				$params[] = $from . ' 00:00:00';
+			}
+			if ( $to_date ) {
+				$query   .= ' AND created_at < %s';
+				$params[] = $to_date->modify( '+1 day' )->format( 'Y-m-d' ) . ' 00:00:00';
+			}
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Clauses are fixed strings; values use placeholders.
+			$submissions = $wpdb->get_results( $wpdb->prepare( $query . ' ORDER BY created_at DESC', $params ) );
+			if ( $wpdb->last_error ) {
+				$error       = 'Could not load submissions.';
+				$submissions = array();
+			}
+		}
 		?>
 		<div class="wrap"><h1>Show Submissions</h1>
+		<form method="get" class="submission-filters">
+			<input type="hidden" name="page" value="show-submissions">
+			<label for="submission-status-filter">Status</label>
+			<select id="submission-status-filter" name="submission_status">
+				<option value="">All statuses</option>
+				<?php foreach ( self::STATUSES as $option ) : ?>
+					<option value="<?php echo esc_attr( $option ); ?>" <?php selected( $status, $option ); ?>><?php echo esc_html( $option ); ?></option>
+				<?php endforeach; ?>
+			</select>
+			<label for="submitted-from">Submitted from</label>
+			<input type="date" id="submitted-from" name="submitted_from" value="<?php echo esc_attr( $from ); ?>">
+			<label for="submitted-to">Submitted to</label>
+			<input type="date" id="submitted-to" name="submitted_to" value="<?php echo esc_attr( $to ); ?>">
+			<button type="submit" class="button">Filter</button>
+			<a href="<?php echo esc_url( admin_url( 'admin.php?page=show-submissions' ) ); ?>" class="button">Clear</a>
+		</form>
+		<?php if ( $error ) : ?>
+			<div class="notice notice-error"><p><?php echo esc_html( $error ); ?></p></div>
+		<?php endif; ?>
+		<div id="bulk-status-message" aria-live="polite"></div>
+		<form id="bulk-status-form" data-status-filter="<?php echo esc_attr( $status ); ?>">
+			<div class="bulk-status-controls">
+				<label for="bulk-submission-status">Set selected status to</label>
+				<select id="bulk-submission-status" required>
+					<option value="">Select status</option>
+					<?php foreach ( self::STATUSES as $option ) : ?>
+						<option value="<?php echo esc_attr( $option ); ?>"><?php echo esc_html( $option ); ?></option>
+					<?php endforeach; ?>
+				</select>
+				<button type="submit" class="button">Apply</button>
+			</div>
+			<p>Approving submissions creates published events. Changing an approved status does not remove its event.</p>
 		<table class="wp-list-table widefat fixed striped">
-			<thead><tr><th>Flyer</th><th>Date Submitted</th><th>Show Date</th><th>Venue</th><th>Performers</th><th>Approval Status</th><th>Status</th><th>Actions</th></tr></thead>
+			<thead><tr><th class="manage-column column-cb check-column"><input type="checkbox" id="select-all-submissions" aria-label="Select all submissions"></th><th>Flyer</th><th>Date Submitted</th><th>Show Date</th><th>Venue</th><th>Performers</th><th>Approval Status</th><th>Status</th><th>Actions</th></tr></thead>
 			<tbody>
 			<?php
 			foreach ( $submissions as $submission ) :
@@ -179,18 +249,22 @@ class Show_Submissions_Admin {
 				$url    = wp_nonce_url( admin_url( 'admin.php?page=show-submission-details&id=' . $submission->id ), 'view_submission_details_' . $submission->id );
 				?>
 				<tr data-id="<?php echo esc_attr( $submission->id ); ?>">
+					<th scope="row" class="check-column"><input type="checkbox" class="submission-select" value="<?php echo esc_attr( $submission->id ); ?>" aria-label="<?php echo esc_attr( 'Select submission ' . $submission->id ); ?>"></th>
 					<td><a href="<?php echo esc_url( $image ); ?>" target="_blank"><img src="<?php echo esc_url( $image ); ?>" alt="Show Flyer" style="width:50px;height:50px;object-fit:cover"></a></td>
-					<td><?php echo esc_html( gmdate( 'Y-m-d', strtotime( $submission->created_at ) ) ); ?></td>
+					<td><?php echo esc_html( substr( $submission->created_at, 0, 10 ) ); ?></td>
 					<td><?php echo esc_html( $submission->show_date ); ?></td>
 					<td><?php echo esc_html( $this->venue_title( $submission->venue_name ) ); ?></td>
 					<td><?php echo esc_html( $submission->performers ); ?></td>
 					<td><label class="switch"><input type="checkbox" class="approval-toggle" <?php checked( $submission->approved, 1 ); ?>><span class="slider round"></span></label></td>
 					<td class="submission-status"><?php echo esc_html( $submission->status ); ?></td>
-					<td><a href="<?php echo esc_url( $url ); ?>" class="button">View Details</a> <button class="button button-delete delete-submission">Delete</button></td>
+					<td><a href="<?php echo esc_url( $url ); ?>" class="button">View Details</a> <button type="button" class="button button-delete delete-submission">Delete</button></td>
 				</tr>
 			<?php endforeach; ?>
+			<?php if ( ! $submissions && ! $error ) : ?>
+				<tr class="no-submissions"><td colspan="9">No submissions found.</td></tr>
+			<?php endif; ?>
 			</tbody>
-		</table></div>
+		</table></form></div>
 		<?php
 	}
 
@@ -209,30 +283,87 @@ class Show_Submissions_Admin {
 		if ( ! $submission ) {
 			wp_send_json_error( 'Submission not found.' );
 		}
+		$status  = $approved ? 'Approved' : 'Edited';
+		$warning = $this->update_submission_status( $submission, $status );
+		if ( is_wp_error( $warning ) ) {
+			wp_send_json_error( $warning->get_error_message() );
+		}
+		wp_send_json_success(
+			array(
+				'status'  => $status,
+				'warning' => $warning,
+			)
+		);
+	}
+
+	private function update_submission_status( $submission, $status ) {
+		$approved = 'Approved' === $status;
 		if ( $approved && ! (int) $submission->approved ) {
 			$event = $this->create_event( $submission );
 			if ( is_wp_error( $event ) ) {
-				wp_send_json_error( $event->get_error_message() );
+				return $event;
 			}
 		}
 		global $wpdb;
-		$status = $approved ? 'Approved' : 'Edited';
 		$result = $wpdb->update(
 			$wpdb->prefix . 'lhxc_show_submissions',
 			array(
 				'approved' => $approved ? 1 : 0,
 				'status'   => $status,
 			),
-			array( 'id' => $id )
+			array( 'id' => $submission->id )
 		);
 		if ( false === $result ) {
-			wp_send_json_error( 'Failed to update approval status.' );
+			return new WP_Error( 'save_failed', 'Failed to update submission status.' );
 		}
-		$warning = $approved && ! (int) $submission->approved ? $this->send_approval_notification( $submission ) : '';
+		return $approved && ! (int) $submission->approved ? $this->send_approval_notification( $submission ) : '';
+	}
+
+	public function bulk_update_submission_status() {
+		global $wpdb;
+		check_ajax_referer( 'show_submissions_admin', 'nonce' );
+		if ( ! current_user_can( 'edit_posts' ) ) {
+			wp_send_json_error( 'Permission denied.', 403 );
+		}
+		$status = isset( $_POST['status'] ) && is_string( $_POST['status'] ) ? sanitize_text_field( wp_unslash( $_POST['status'] ) ) : '';
+		$ids    = isset( $_POST['ids'] ) && is_array( $_POST['ids'] ) ? wp_unslash( $_POST['ids'] ) : array();
+		if ( ! in_array( $status, self::STATUSES, true ) || ! $ids ) {
+			wp_send_json_error( 'Select submissions and a valid status.' );
+		}
+		foreach ( $ids as $id ) {
+			if ( ! is_string( $id ) || ! ctype_digit( $id ) || 0 === (int) $id ) {
+				wp_send_json_error( 'Invalid submission ID.' );
+			}
+		}
+		$updated = array();
+		$failed  = array();
+		foreach ( array_unique( array_map( 'intval', $ids ) ) as $id ) {
+			$submission = $this->get_submission( $id );
+			if ( ! $submission ) {
+				$failed[] = array(
+					'id'      => $id,
+					'message' => $wpdb->last_error ? 'Could not load submission.' : 'Submission not found.',
+				);
+				continue;
+			}
+			$result = $this->update_submission_status( $submission, $status );
+			if ( is_wp_error( $result ) ) {
+				$failed[] = array(
+					'id'      => $id,
+					'message' => $result->get_error_message(),
+				);
+			} else {
+				$updated[] = array(
+					'id'      => $id,
+					'warning' => $result,
+				);
+			}
+		}
 		wp_send_json_success(
 			array(
 				'status'  => $status,
-				'warning' => $warning,
+				'updated' => $updated,
+				'failed'  => $failed,
 			)
 		);
 	}

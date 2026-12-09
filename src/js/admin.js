@@ -1,5 +1,78 @@
 jQuery(document).ready(function($) {
 
+    const bulkForm = $('#bulk-status-form');
+    const selectAll = $('#select-all-submissions');
+
+    function updateSelectAll() {
+        const boxes = bulkForm.find('.submission-select');
+        const selected = boxes.filter(':checked').length;
+        selectAll.prop('checked', boxes.length > 0 && selected === boxes.length);
+        selectAll.prop('indeterminate', selected > 0 && selected < boxes.length);
+    }
+
+    function removeFilteredRow(row, status) {
+        const filter = bulkForm.attr('data-status-filter');
+        if (filter && filter !== status) {
+            row.remove();
+            if (!bulkForm.find('tr[data-id]').length) {
+                bulkForm.find('tbody').append('<tr class="no-submissions"><td colspan="9">No submissions found.</td></tr>');
+            }
+        }
+        updateSelectAll();
+    }
+
+    selectAll.on('change', function() {
+        bulkForm.find('.submission-select').prop('checked', this.checked);
+        updateSelectAll();
+    });
+    bulkForm.on('change', '.submission-select', updateSelectAll);
+    bulkForm.on('submit', function(event) {
+        event.preventDefault();
+        const ids = bulkForm.find('.submission-select:checked').map(function() { return this.value; }).get();
+        const status = $('#bulk-submission-status').val();
+        const message = $('#bulk-status-message').empty().removeClass('notice notice-error notice-warning notice-success');
+        if (!ids.length || !status) {
+            message.addClass('notice notice-error').append($('<p>').text('Select submissions and a status.'));
+            return;
+        }
+        if (bulkForm.find('.approval-toggle:disabled').length) {
+            message.addClass('notice notice-error').append($('<p>').text('Wait for the approval update to finish.'));
+            return;
+        }
+        bulkForm.find('input, select, button').prop('disabled', true);
+        $.ajax({
+            url: showSubmissionsAdmin.ajaxurl,
+            type: 'POST',
+            data: { action: 'bulk_update_submission_status', nonce: showSubmissionsAdmin.nonce, ids: ids, status: status },
+            success: function(response) {
+                if (!response.success) {
+                    message.addClass('notice notice-error').append($('<p>').text(response.data || 'Failed to update submissions.'));
+                    return;
+                }
+                const result = response.data;
+                result.updated.forEach(item => {
+                    const row = bulkForm.find('tr[data-id]').filter(function() { return String($(this).data('id')) === String(item.id); });
+                    row.find('.submission-status').text(result.status);
+                    row.find('.approval-toggle').prop('checked', result.status === 'Approved');
+                    row.find('.submission-select').prop('checked', false);
+                    removeFilteredRow(row, result.status);
+                });
+                const hasWarnings = result.updated.some(item => item.warning);
+                message.addClass('notice ' + (result.failed.length ? 'notice-error' : hasWarnings ? 'notice-warning' : 'notice-success'));
+                message.append($('<p>').text(`Updated ${result.updated.length} submission(s).`));
+                result.failed.forEach(item => message.append($('<p>').text(`Submission #${item.id}: ${item.message}`)));
+                result.updated.filter(item => item.warning).forEach(item => message.append($('<p>').text(`Submission #${item.id}: ${item.warning}`)));
+                updateSelectAll();
+            },
+            error: function() {
+                message.addClass('notice notice-error').append($('<p>').text('The bulk update did not return a response. Reload the list to check which submissions were updated.'));
+            },
+            complete: function() {
+                bulkForm.find('input, select, button').prop('disabled', false);
+            }
+        });
+    });
+
     // Approval toggle handler
     $('tr[data-id] .approval-toggle').on('change', function() {
         const toggle = $(this);
@@ -21,6 +94,7 @@ jQuery(document).ready(function($) {
                 if (response.success) {
                     row.find('.submission-status').text(response.data.status);
                     if (response.data.warning) alert(response.data.warning);
+                    removeFilteredRow(row, response.data.status);
                 } else {
                     toggle.prop('checked', !approved);
                     alert(response.data || 'Error updating status.');
@@ -72,6 +146,7 @@ jQuery(document).ready(function($) {
           if (response.success) {
             self.closest('tr').fadeOut(300, function () {
               $(this).remove();
+              updateSelectAll();
             });
           } else {
             alert(response.data || 'Failed to delete submission.');

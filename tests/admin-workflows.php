@@ -3,6 +3,7 @@
 // Focused tests for the approval state machine without a WordPress database.
 define( 'ABSPATH', __DIR__ . '/' );
 define( 'SHOW_SUBMISSIONS_PATH', dirname( __DIR__ ) . '/' );
+define( 'SHOW_SUBMISSIONS_URL', 'https://example.test/plugin/' );
 define( 'MB_IN_BYTES', 1048576 );
 class WP_Error {
 	private $message;
@@ -37,6 +38,26 @@ function sanitize_email( $value ) {
 	return $value; }
 function esc_url_raw( $value ) {
 	return $value; }
+function esc_url( $value ) {
+	return htmlspecialchars( (string) $value, ENT_QUOTES ); }
+function esc_attr( $value ) {
+	return htmlspecialchars( (string) $value, ENT_QUOTES ); }
+function esc_html( $value ) {
+	return htmlspecialchars( (string) $value, ENT_QUOTES ); }
+function admin_url( $path ) {
+	return '/wp-admin/' . $path; }
+function wp_nonce_url( $url, $action ) {
+	return $url; }
+function selected( $value, $expected ) {
+	if ( $value === $expected ) {
+		echo 'selected';
+	}
+}
+function checked( $value, $expected ) {
+	if ( $value == $expected ) {
+		echo 'checked';
+	}
+}
 function wp_json_encode( $value ) {
 	return json_encode( $value ); }
 function wp_send_json_error( $data, ...$args ) {
@@ -107,6 +128,31 @@ class Fake_DB {
 	public function update( $table, $data, $where ) {
 		foreach ( $data as $key => $value ) {
 			$this->row->$key = $value;
+		}
+		return 1;
+	}
+}
+class Fake_Multi_DB extends Fake_DB {
+	public $rows = array();
+	public $last_query;
+	public $fail_id = 0;
+	public function prepare( ...$args ) {
+		return $args;
+	}
+	public function get_row( $query ) {
+		$id = $query[2];
+		return isset( $this->rows[ $id ] ) ? clone $this->rows[ $id ] : null;
+	}
+	public function get_results( $query ) {
+		$this->last_query = $query;
+		return array_values( $this->rows );
+	}
+	public function update( $table, $data, $where ) {
+		if ( $where['id'] === $this->fail_id ) {
+			return false;
+		}
+		foreach ( $data as $key => $value ) {
+			$this->rows[ $where['id'] ]->$key = $value;
 		}
 		return 1;
 	}
@@ -219,4 +265,72 @@ try {
 } catch ( Json_Response $response ) {
 	assert_test( ! $response->success && 'Image does not belong to this submission.' === $response->data, 'Media requests must verify image ownership.' );
 }
+
+$multi_db = new Fake_Multi_DB();
+$multi_db->rows[42] = clone $wpdb->row;
+$multi_db->rows[42]->approved = 0;
+$multi_db->rows[42]->status = 'New';
+$multi_db->rows[42]->created_at = '2026-12-10 23:59:59';
+$multi_db->rows[43] = clone $multi_db->rows[42];
+$multi_db->rows[43]->id = 43;
+$wpdb = $multi_db;
+function bulk_status( $admin, $ids, $status ) {
+	$_POST = array( 'ids' => $ids, 'status' => $status );
+	try {
+		$admin->bulk_update_submission_status();
+	} catch ( Json_Response $response ) {
+		return $response;
+	}
+	throw new RuntimeException( 'No bulk AJAX response.' );
+}
+
+$GLOBALS['allowed'] = false;
+assert_test( ! bulk_status( $admin, array( '42' ), 'Archived' )->success && 'New' === $wpdb->rows[42]->status, 'Unauthorized bulk updates must fail.' );
+$GLOBALS['allowed'] = true;
+assert_test( ! bulk_status( $admin, array( '42' ), 'Invalid' )->success, 'Invalid bulk statuses must fail.' );
+assert_test( ! bulk_status( $admin, array( '42', '-43' ), 'Archived' )->success && 'New' === $wpdb->rows[42]->status, 'Invalid IDs must be rejected before updates.' );
+$wpdb->fail_id = 43;
+$response = bulk_status( $admin, array( '42', '042', '43', '99' ), 'Archived' );
+assert_test( $response->success && 1 === count( $response->data['updated'] ) && 2 === count( $response->data['failed'] ), 'Bulk results must report each distinct success and failure.' );
+assert_test( 'Archived' === $wpdb->rows[42]->status && 0 === $wpdb->rows[42]->approved && 'New' === $wpdb->rows[43]->status, 'Bulk updates must persist only successful records.' );
+$wpdb->fail_id = 0;
+$GLOBALS['events'] = array();
+$GLOBALS['calendar_active'] = true;
+$response = bulk_status( $admin, array( '42' ), 'Approved' );
+assert_test( $response->success && 1 === $wpdb->rows[42]->approved && 'Approved' === $wpdb->rows[42]->status && 1 === count( $GLOBALS['events'] ), 'Bulk approval must create an event and persist approval.' );
+$GLOBALS['calendar_active'] = false;
+$response = bulk_status( $admin, array( '42', '43' ), 'Approved' );
+assert_test( 1 === count( $response->data['updated'] ) && 1 === count( $response->data['failed'] ) && 0 === $wpdb->rows[43]->approved, 'Failed event creation must not approve the record; already approved records must remain approved.' );
+$response = bulk_status( $admin, array( '42' ), 'Edited' );
+assert_test( 0 === $wpdb->rows[42]->approved && 'Edited' === $wpdb->rows[42]->status && 1 === count( $GLOBALS['events'] ), 'Changing an approved status must leave the existing event intact.' );
+
+$_GET = array( 'submission_status' => 'New', 'submitted_from' => '2026-12-01', 'submitted_to' => '2026-12-10' );
+ob_start();
+$admin->render_admin_page();
+$html = ob_get_clean();
+assert_test( strpos( $wpdb->last_query[0], 'status = %s' ) !== false && strpos( $wpdb->last_query[0], 'created_at >= %s' ) !== false && strpos( $wpdb->last_query[0], 'created_at < %s' ) !== false, 'Filters must constrain status and submission timestamps.' );
+assert_test( $wpdb->last_query[1] === array( 'wp_lhxc_show_submissions', 'New', '2026-12-01 00:00:00', '2026-12-11 00:00:00' ), 'Date filters must include both boundary days.' );
+assert_test( strpos( $html, 'submission-select' ) !== false && strpos( $html, 'select-all-submissions' ) !== false, 'The list must expose bulk selection.' );
+$_GET = array( 'submitted_to' => '2026-12-10' );
+ob_start();
+$admin->render_admin_page();
+ob_end_clean();
+assert_test( $wpdb->last_query[1] === array( 'wp_lhxc_show_submissions', '2026-12-11 00:00:00' ), 'An end date alone must include the complete day.' );
+$_GET = array( 'submitted_from' => '2026-02-30' );
+$wpdb->last_query = null;
+ob_start();
+$admin->render_admin_page();
+$html = ob_get_clean();
+assert_test( null === $wpdb->last_query && strpos( $html, 'Enter a valid submitted date range.' ) !== false, 'Invalid calendar dates must be rejected.' );
+$_GET = array( 'submitted_from' => '2026-12-11', 'submitted_to' => '2026-12-10' );
+$wpdb->last_query = null;
+ob_start();
+$admin->render_admin_page();
+$html = ob_get_clean();
+assert_test( null === $wpdb->last_query && strpos( $html, 'Enter a valid submitted date range.' ) !== false, 'Reversed dates must report an error instead of querying.' );
+$_GET = array( 'submission_status' => 'bogus' );
+ob_start();
+$admin->render_admin_page();
+$html = ob_get_clean();
+assert_test( null === $wpdb->last_query && strpos( $html, 'Invalid filter value.' ) !== false, 'Invalid statuses must report an error instead of querying.' );
 echo "Admin workflow tests passed.\n";
