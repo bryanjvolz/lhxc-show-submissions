@@ -20,7 +20,7 @@ class Show_Submissions_Settings {
 			'show-submissions-settings',
 			false,
 			array(),
-			'1.0.0'
+			'1.0.1'
 		);
 		wp_enqueue_style( 'show-submissions-settings' );
 
@@ -37,7 +37,7 @@ class Show_Submissions_Settings {
 			'show-submissions-settings',
 			plugin_dir_url( __DIR__ ) . 'dist/js/settings.min.js',
 			array( 'jquery' ),
-			'1.0.0',
+			'1.0.1',
 			true
 		);
 
@@ -59,7 +59,7 @@ class Show_Submissions_Settings {
 		}
 
 		$type    = sanitize_text_field( $_POST['type'] );
-		$id      = intval( $_POST['id'] );
+		$id      = sanitize_text_field( wp_unslash( $_POST['id'] ) );
 		$checked = rest_sanitize_boolean( $_POST['checked'] );
 
 		switch ( $type ) {

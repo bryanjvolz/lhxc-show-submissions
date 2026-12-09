@@ -1,6 +1,6 @@
 <?php if ( ! defined( 'ABSPATH' ) ) {
 	exit;}
-wp_enqueue_style( 'admin', show_submissions_get_asset_url( 'css/admin_style.min.css' ), array(), '1.0.0' );
+wp_enqueue_style( 'admin', show_submissions_get_asset_url( 'css/admin_style.min.css' ), array(), '1.0.1' );
 ?>
 
 <div class="wrap">
@@ -146,7 +146,7 @@ wp_enqueue_style( 'admin', show_submissions_get_asset_url( 'css/admin_style.min.
 				<th><label for="approved">Approval Status</label></th>
 				<td>
 					<label class="switch">
-						<input type="checkbox" id="approved" name="approved" class="approval-toggle" <?php checked( $submission->approved, 1 ); ?>>
+						<input type="checkbox" id="approved" name="approved" value="1" class="approval-toggle" <?php checked( $submission->approved, 1 ); ?>>
 						<span class="slider round"></span>
 					</label>
 				</td>
@@ -214,9 +214,18 @@ document.addEventListener('DOMContentLoaded', function() {
 		Array.from(files).forEach(file => {
 			if (file.type.match('image.*') && file.size <= 5 * 1024 * 1024) {
 				uploadedFiles.push(file);
+			} else {
+				alert('Images must be no larger than 5 MB.');
 			}
 		});
+		syncFiles();
 		updateImagePreview();
+	}
+
+	function syncFiles() {
+		const transfer = new DataTransfer();
+		uploadedFiles.forEach(file => transfer.items.add(file));
+		fileInput.files = transfer.files;
 	}
 
 	function updateImagePreview() {
@@ -240,6 +249,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 				div.querySelector('.remove-image').addEventListener('click', function() {
 					uploadedFiles.splice(index, 1);
+					syncFiles();
 					updateImagePreview();
 				});
 			};

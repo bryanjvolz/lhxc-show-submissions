@@ -46,6 +46,7 @@ $events_calendar_active = class_exists( 'Tribe__Events__Main' );
 								}
 								?>
 							</select>
+							<input type="text" id="new_organizer_name" name="new_organizer_name" placeholder="New organizer name" hidden>
 						</div>
 					<?php else : ?>
 						<div class="form-group">
@@ -103,6 +104,7 @@ $events_calendar_active = class_exists( 'Tribe__Events__Main' );
 								}
 								?>
 							</select>
+							<input type="text" id="new_venue_name" name="new_venue_name" placeholder="New venue name" hidden>
 							<span id="selected_venue_address" class="venue-address-display"></span>
 						</div>
 					<?php else : ?>
@@ -114,18 +116,7 @@ $events_calendar_active = class_exists( 'Tribe__Events__Main' );
 
 					<div class="form-group" id="venue_address_group">
 						<label for="venue_address_input">Venue Address *</label>
-						                        <gmp-autocomplete
-                            id="venue_address_autocomplete"
-                            class="google-places-autocomplete"
-                            placeholder="Start typing venue address..."
-                        >
-                            <input
-                                type="text"
-                                id="venue_address_input"
-                                name="venue_address_input"
-                                class="form-control"
-                            />
-                        </gmp-autocomplete>
+						<input type="text" id="venue_address_input" name="venue_address_input" class="form-control" placeholder="Enter venue address">
 
 						<!-- Hidden address fields -->
 						<input type="hidden" id="venue_street" name="venue_street">
@@ -141,7 +132,6 @@ $events_calendar_active = class_exists( 'Tribe__Events__Main' );
 						<label for="show_date">Show Date *</label>
 						<input type="date" id="show_date" name="show_date" value="<?php echo esc_attr( gmdate( 'Y-m-d' ) ); ?>" required>
 					</div>
-
 					<div class="form-group">
 						<label for="door_time">Show Door Time *</label>
 						<input type="time" id="door_time" name="door_time" value="18:00" required>
@@ -172,7 +162,7 @@ $events_calendar_active = class_exists( 'Tribe__Events__Main' );
 									try {
 										$timezone = new DateTimeZone( $tz['zone'] );
 										$offset   = $timezone->getOffset( new DateTime() );
-										$tz_abbr  = ( new DateTime( 'now', $utc_tz ) )->format( 'T' );
+										$tz_abbr  = ( new DateTime( 'now', $timezone ) )->format( 'T' );
 
 										$selected = ( date_default_timezone_get() === $tz['zone'] ) ? 'selected' : '';
 
@@ -244,7 +234,7 @@ $events_calendar_active = class_exists( 'Tribe__Events__Main' );
 						<label for="images">Show Flyer Images (PNG, JPG, JPEG up to 5MB)</label>
 						<div id="dropZone" class="drop-zone">
 							<p>Drag & drop images here or click to select files</p>
-							<input type="file" id="images" name="images[]" multiple accept=".png,.jpg,.jpeg,.webp" hidden>
+							<input type="file" id="images" name="images[]" multiple accept=".png,.jpg,.jpeg" hidden>
 						</div>
 						<div id="imagePreview" class="image-preview"></div>
 					</div>
@@ -262,20 +252,8 @@ $events_calendar_active = class_exists( 'Tribe__Events__Main' );
 		<h2>Review Your Submission</h2>
 		<div id="submissionReview"></div>
 		<div class="button-group">
-			<button type="button" class="back-button" onclick="showStep(1)">Back to Edit</button>
-			<button type="button" class="submit-button" onclick="submitFinal()">Submit Show</button>
+			<button type="button" class="back-button">Back to Edit</button>
+			<button type="button" class="submit-button">Submit Show</button>
 		</div>
 	</div>
 </div>
-
-<?php
-// Add the necessary AJAX URL for the form submission
-wp_localize_script(
-	'show-submissions-form-script',
-	'showSubmissions',
-	array(
-		'ajaxurl' => admin_url( 'admin-ajax.php' ),
-		'nonce'   => wp_create_nonce( 'submit_show_nonce' ),  // Updated nonce name
-	)
-);
-?>

@@ -25,7 +25,7 @@ class Show_Submissions_Block {
 			'show-submissions-block',
 			SHOW_SUBMISSIONS_URL . 'js/block.js',  // Note: not using Vite for this file
 			array( 'wp-blocks', 'wp-element' ),
-			'1.0.0',
+			'1.0.1',
 			true
 		);
 	}
@@ -47,15 +47,15 @@ class Show_Submissions_Block {
 		wp_enqueue_script(
 			'show-submissions-form',
 			show_submissions_get_asset_url( 'js/form.min.js' ),
-			array( 'jquery', 'google-places' ),
-			'1.0.0',
+			$api_key ? array( 'jquery', 'google-places' ) : array( 'jquery' ),
+			'1.0.1',
 			true
 		);
 		wp_enqueue_style(
 			'show-submissions-style',
 			show_submissions_get_asset_url( 'css/style.min.css' ),
 			array(),
-			'1.0.0'
+			'1.0.1'
 		);
 
 		// Add this code to localize the script
@@ -80,45 +80,44 @@ class Show_Submissions_Block {
 			return;
 		}
 
-		$upload_dir = SHOW_SUBMISSIONS_PATH . 'assets/submissions/';
-		if ( ! file_exists( $upload_dir ) ) {
-			wp_mkdir_p( $upload_dir );
+		$post = wp_unslash( $_POST );
+		$booking_name = sanitize_text_field( ! empty( $post['new_organizer_name'] ) ? $post['new_organizer_name'] : ( $post['booking_name'] ?? '' ) );
+		$venue_name = sanitize_text_field( ! empty( $post['new_venue_name'] ) ? $post['new_venue_name'] : ( $post['venue_name'] ?? '' ) );
+		$date = sanitize_text_field( $post['show_date'] ?? '' );
+		$time = sanitize_text_field( $post['door_time'] ?? '' );
+		$timezone = sanitize_text_field( $post['time_zone'] ?? '' );
+		$valid_date = DateTimeImmutable::createFromFormat( '!Y-m-d', $date );
+		$zones = array_column( Show_Submissions_Constants::get_time_zones(), 'zone' );
+		if ( ! $booking_name || 'new' === $booking_name || ! $venue_name || 'new' === $venue_name || ! $valid_date || $valid_date->format( 'Y-m-d' ) !== $date || ! preg_match( '/^(?:[01]\d|2[0-3]):[0-5]\d$/', $time ) || ! in_array( $timezone, $zones, true ) || empty( $post['performers'] ) || ! isset( $post['ticket_price'] ) || ! is_numeric( $post['ticket_price'] ) || (float) $post['ticket_price'] < 0 ) {
+			wp_send_json_error( 'Please complete all required fields with valid values.' );
 		}
-
-		// Check if new organizer name is provided and use it instead of booking_name
-		$booking_name = isset( $_POST['new_organizer_name'] ) && ! empty( $_POST['new_organizer_name'] )
-			? sanitize_text_field( $_POST['new_organizer_name'] )
-			: sanitize_text_field( $_POST['booking_name'] );
-
-		$venue_name = isset( $_POST['new_venue_name'] ) && ! empty( $_POST['new_venue_name'] )
-		? sanitize_text_field( $_POST['new_venue_name'] )
-		: sanitize_text_field( $_POST['venue_name'] );
 
 		// Collect form data
 		$submission_data = array(
-			'submitter_name'   => sanitize_text_field( $_POST['submitter_name'] ),
-			'submitter_email'  => sanitize_email( $_POST['submitter_email'] ),
+			'submitter_name'   => sanitize_text_field( $post['submitter_name'] ?? '' ),
+			'submitter_email'  => sanitize_email( $post['submitter_email'] ?? '' ),
 			'booking_name'     => $booking_name,
-			'booking_email'    => sanitize_email( $_POST['booking_email'] ),
+			'booking_email'    => sanitize_email( $post['booking_email'] ?? '' ),
 			'venue_name'       => $venue_name,
-			'venue_address'    => sanitize_textarea_field( $_POST['venue_address'] ),
-			'show_date'        => sanitize_text_field( $_POST['show_date'] ),
-			'door_time'        => sanitize_text_field( $_POST['door_time'] ),
-			'music_start_time' => sanitize_text_field( $_POST['music_start_time'] ),
-			'performers'       => sanitize_textarea_field( $_POST['performers'] ),
-			'door_price'       => floatval( $_POST['door_price'] ),
-			'ticket_price'     => floatval( $_POST['ticket_price'] ),
-			'show_link'        => esc_url_raw( $_POST['show_link'] ),
-			'ticket_link'      => esc_url_raw( $_POST['ticket_link'] ),
+			'venue_address'    => sanitize_textarea_field( $post['venue_address'] ?? '' ),
+			'show_date'        => $date,
+			'door_time'        => $time,
+			'time_zone'        => $timezone,
+			'music_start_time' => sanitize_text_field( $post['music_start_time'] ?? $time ),
+			'performers'       => sanitize_textarea_field( $post['performers'] ),
+			'door_price'       => floatval( $post['door_price'] ?? 0 ),
+			'ticket_price'     => floatval( $post['ticket_price'] ),
+			'show_link'        => esc_url_raw( $post['show_link'] ?? '' ),
+			'ticket_link'      => esc_url_raw( $post['ticket_link'] ?? '' ),
 		);
 
 		// Handle venue address components
-		if ( isset( $_POST['venue_street'] ) ) {
+		if ( isset( $post['venue_street'] ) ) {
 			$venue_components = array(
-				'street' => sanitize_text_field( $_POST['venue_street'] ),
-				'city'   => sanitize_text_field( $_POST['venue_city'] ),
-				'state'  => sanitize_text_field( $_POST['venue_state'] ),
-				'zip'    => sanitize_text_field( $_POST['venue_zip'] ),
+				'street' => sanitize_text_field( $post['venue_street'] ?? '' ),
+				'city'   => sanitize_text_field( $post['venue_city'] ?? '' ),
+				'state'  => sanitize_text_field( $post['venue_state'] ?? '' ),
+				'zip'    => sanitize_text_field( $post['venue_zip'] ?? '' ),
 			);
 
 			// Create full address if individual components are provided
@@ -128,32 +127,9 @@ class Show_Submissions_Block {
 		}
 
 		// Handle file uploads
-		$uploaded_files = array();
-		if ( ! empty( $_FILES['images'] ) ) {
-			$files = $_FILES['images'];
-
-			$file_count = count( $files['name'] );
-			for ( $i = 0; $i < $file_count; $i++ ) {
-				if ( UPLOAD_ERR_OK === $files['error'][ $i ] ) {
-					$tmp_name  = $files['tmp_name'][ $i ];
-					$name      = sanitize_file_name( $files['name'][ $i ] );
-					$file_info = wp_check_filetype( $name );
-
-					// Verify file type
-					if ( ! in_array( $file_info['ext'], array( 'jpg', 'jpeg', 'png' ), true ) ) {
-						continue;
-					}
-
-					// Generate unique filename
-					$filename    = uniqid() . '.' . $file_info['ext'];
-					$destination = $upload_dir . $filename;
-
-					// Move file
-					if ( move_uploaded_file( $tmp_name, $destination ) ) {
-						$uploaded_files[] = $filename;
-					}
-				}
-			}
+		$uploaded_files = ! empty( $_FILES['images'] ) ? Show_Submissions_Images::upload( $_FILES['images'] ) : array();
+		if ( is_wp_error( $uploaded_files ) ) {
+			wp_send_json_error( $uploaded_files->get_error_message() );
 		}
 
 		// Add images to submission data
@@ -165,44 +141,17 @@ class Show_Submissions_Block {
 		global $wpdb;
 		$table_name = $wpdb->prefix . 'lhxc_show_submissions';
 
-		$result = $wpdb->insert(
-			$table_name,
-			$submission_data,
-			array(
-				'%s', // submitter_name
-				'%s', // submitter_email
-				'%s', // booking_name
-				'%s', // booking_email
-				'%s', // venue_name
-				'%s', // venue_address
-				'%s', // show_date
-				'%s', // door_time
-				'%s', // music_start_time
-				'%s', // performers
-				'%f', // price
-				'%s', // show_link
-				'%s', // ticket_link
-				'%s',  // status
-			)
-		);
+		$result = $wpdb->insert( $table_name, $submission_data );
 
 		if ( false === $result ) {
+			foreach ( $uploaded_files as $filename ) {
+				wp_delete_file( Show_Submissions_Images::directory() . $filename );
+			}
 			wp_send_json_error( 'Failed to save submission' );
 			return;
 		}
 
 		$submission_id = $wpdb->insert_id;
-
-		// Update the images field if files were uploaded
-		if ( ! empty( $uploaded_files ) ) {
-			$wpdb->update(
-				$table_name,
-				array( 'images' => wp_json_encode( $uploaded_files ) ),
-				array( 'id' => $submission_id ),
-				array( '%s' ),
-				array( '%d' )
-			);
-		}
 
 		$notification_settings = get_option( 'show_submissions_new_event_notification' );
 
@@ -245,76 +194,18 @@ class Show_Submissions_Block {
 			wp_send_json_error( 'Permission denied' );
 		}
 
-		$filename      = sanitize_file_name( $_POST['filename'] );
-		$submission_id = intval( $_POST['submission_id'] );
-
-		// Get the file path
-		$file_path = SHOW_SUBMISSIONS_PATH . 'assets/submissions/' . $filename;
-
-		if ( ! file_exists( $file_path ) ) {
-			wp_send_json_error( 'File not found' );
+		$filename      = sanitize_file_name( wp_unslash( $_POST['filename'] ?? '' ) );
+		$submission_id = absint( $_POST['submission_id'] ?? 0 );
+		global $wpdb;
+		$table_name = $wpdb->prefix . 'lhxc_show_submissions';
+		$images = $wpdb->get_var( $wpdb->prepare( 'SELECT images FROM %i WHERE id = %d', $table_name, $submission_id ) );
+		if ( null === $images || ! in_array( $filename, Show_Submissions_Images::filenames( $images ), true ) ) {
+			wp_send_json_error( 'Image does not belong to this submission.' );
 		}
-
-		// Check if file already exists in Media Library by comparing file hashes
-		$file_hash = md5_file( $file_path );
-		$args      = array(
-			'post_type'      => 'attachment',
-			'posts_per_page' => 1,
-			'meta_query'     => array(
-				array(
-					'key'   => '_file_hash',
-					'value' => $file_hash,
-				),
-			),
-		);
-
-		$existing_attachment = get_posts( $args );
-
-		if ( ! empty( $existing_attachment ) ) {
-			// File already exists in Media Library
-			wp_send_json_success(
-				array(
-					'attachment_id' => $existing_attachment[0]->ID,
-					'message'       => 'Image already exists in Media Library',
-				)
-			);
-			return;
-		}
-
-		// Prepare file for upload
-		$file = array(
-			'name'     => $filename,
-			'tmp_name' => $file_path,
-			'error'    => 0,
-			'size'     => filesize( $file_path ),
-			'type'     => mime_content_type( $file_path ),
-		);
-
-		// Include required files for media handling
-		require_once ABSPATH . 'wp-admin/includes/image.php';
-		require_once ABSPATH . 'wp-admin/includes/file.php';
-		require_once ABSPATH . 'wp-admin/includes/media.php';
-
-		// Copy file to temp location
-		$temp_file = wp_tempnam( $filename );
-		copy( $file_path, $temp_file );
-		$file['tmp_name'] = $temp_file;
-
-		// Insert into media library
-		$attachment_id = media_handle_sideload( $file, 0 );
-
+		$attachment_id = Show_Submissions_Images::add_to_library( $filename );
 		if ( is_wp_error( $attachment_id ) ) {
-			wp_delete_file( $temp_file );
-			$message = ( is_object( $attachment_id ) && method_exists( $attachment_id, 'get_error_message' ) )
-				? $attachment_id->get_error_message()
-				: 'Failed to sideload media';
-			wp_send_json_error( $message );
+			wp_send_json_error( $attachment_id->get_error_message() );
 		}
-
-		// Store file hash as attachment metadata
-		update_post_meta( $attachment_id, '_file_hash', $file_hash );
-
-		wp_delete_file( $temp_file );
 		wp_send_json_success(
 			array(
 				'attachment_id' => $attachment_id,

@@ -10,7 +10,9 @@ This Wordpress plugin allows users to submit their shows & flyers on the Louisvi
 - Options are available to dispatch email notifications upon either submission or approval. At current, only a hardcoded list of emails will be used. Future versions may use the submitter's info or the promoters.
 
 ## Installation
-Download a ZIP file, unzip and either upload to your Wordpress site or drop it into your wp-content/plugins folder.
+Build the plugin with `npm run build`, then include the generated `dist/` directory when packaging or deploying it to `wp-content/plugins`. The checkout does not track built assets.
+
+WordPress 7.2 is the compatibility target. The Events Calendar must be active to approve submissions. Approval creates a published event; unapproving a submission does not remove or unpublish an existing event. Reapproval reuses events created by this version. Events created by older versions are not linked to their submissions and should be checked for duplicates before reapproval.
 
 ## To Build
 Run `npm run build` to build the plugin.
@@ -18,6 +20,8 @@ Run `npm run build` to build the plugin.
 ## To Test
 Run `npm run cypress:open` to open the Cypress test runner.
 Run `npm run test:e2e` to run headless Cypress tests.
+Run end-to-end tests only against a disposable WordPress site: the approval test creates an event.
+Run `php tests/admin-workflows.php` for isolated approval and upload-validation regression checks.
 
 ## To Lint
 Run `npm run lint:php` to check for PHP coding standards violations.

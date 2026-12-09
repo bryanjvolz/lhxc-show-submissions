@@ -1,13 +1,15 @@
 jQuery(document).ready(function($) {
 
     // Approval toggle handler
-    $('.approval-toggle').on('change', function() {
+    $('tr[data-id] .approval-toggle').on('change', function() {
+        const toggle = $(this);
         const row = $(this).closest('tr');
         const submissionId = row.data('id');
         const approved = $(this).prop('checked');
 
+        toggle.prop('disabled', true);
         $.ajax({
-            url: ajaxurl,
+            url: showSubmissionsAdmin.ajaxurl,
             type: 'POST',
             data: {
                 action: 'update_submission_approval',
@@ -17,12 +19,28 @@ jQuery(document).ready(function($) {
             },
             success: function(response) {
                 if (response.success) {
-                    alert('Status updated successfully!');
+                    row.find('.submission-status').text(response.data.status);
+                    if (response.data.warning) alert(response.data.warning);
                 } else {
-                    alert('Error updating status.');
+                    toggle.prop('checked', !approved);
+                    alert(response.data || 'Error updating status.');
                 }
+            },
+            error: function() {
+                toggle.prop('checked', !approved);
+                alert('Error updating status.');
+            },
+            complete: function() {
+                toggle.prop('disabled', false);
             }
         });
+    });
+
+    $('#submission-details-form #approved').on('change', function() {
+        $('#status').val(this.checked ? 'Approved' : 'Edited');
+    });
+    $('#submission-details-form #status').on('change', function() {
+        $('#approved').prop('checked', this.value === 'Approved');
     });
 
     // View Details button handler
