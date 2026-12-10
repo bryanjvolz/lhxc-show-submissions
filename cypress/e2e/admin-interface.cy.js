@@ -1,7 +1,6 @@
 describe('Show Submissions Admin Interface', () => {
   beforeEach(() => {
-    // Login as admin (you'll need to customize this)
-    // cy.loginAsAdmin()
+    cy.loginAsAdmin()
     
     // Visit the admin page
     cy.visit('/wp-admin/admin.php?page=show-submissions')
@@ -16,11 +15,16 @@ describe('Show Submissions Admin Interface', () => {
     // Find first unapproved submission
     cy.get('.approval-toggle:not(:checked)').first().as('toggleButton')
     
-    // Click the toggle
+    cy.intercept('POST', '**/admin-ajax.php').as('approval')
     cy.get('@toggleButton').click()
-    
-    // Verify the toggle state changed
-    cy.get('@toggleButton').should('be.checked')
+    cy.wait('@approval').its('response.body.success').should('eq', true)
+    cy.get('@toggleButton').closest('tr').invoke('attr', 'data-id').then(id => {
+      cy.reload()
+      cy.get(`tr[data-id="${id}"] .approval-toggle`).should('be.checked').click()
+      cy.wait('@approval').its('response.body.success').should('eq', true)
+      cy.reload()
+      cy.get(`tr[data-id="${id}"] .approval-toggle`).should('not.be.checked')
+    })
   })
 
   it('should view submission details', () => {

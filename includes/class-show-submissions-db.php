@@ -27,5 +27,10 @@ class Show_Submissions_DB {
 			// Backfill any existing rows with New
 			$wpdb->query( $wpdb->prepare( 'UPDATE %i SET `status` = %s WHERE `status` IS NULL OR `status` = %s', $table_name, 'New', '' ) );
 		}
+
+		$timezone_col = $wpdb->get_var( $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table_name, 'time_zone' ) );
+		if ( ! $timezone_col ) {
+			$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD `time_zone` varchar(64) NOT NULL DEFAULT %s AFTER `door_time`', $table_name, '' ) );
+		}
 	}
 }

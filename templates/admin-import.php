@@ -1,13 +1,13 @@
 <?php
 // Admin Import Shows page
-$import_admin = new Show_Submissions_Import_Admin();
-$endpoints = $import_admin->get_endpoints();
+$endpoints = $this->get_endpoints();
 ?>
 <div class="wrap">
     <h1>Import Shows</h1>
 
     <h2>Add New API Endpoint</h2>
     <form method="post" action="">
+        <?php wp_nonce_field( 'show_submissions_add_endpoint' ); ?>
         <table class="form-table">
             <tr valign="top">
                 <th scope="row">Name</th>
@@ -55,7 +55,7 @@ $endpoints = $import_admin->get_endpoints();
                         <td><?php echo intval( $endpoint->frequency ); ?></td>
                         <td><?php echo esc_html( $endpoint->status ); ?></td>
                         <td>
-                            <a href="?page=show-submissions-import&action=delete_endpoint&id=<?php echo $endpoint->id; ?>">Delete</a>
+                            <a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin.php?page=show-submissions-import&action=delete_endpoint&id=' . (int) $endpoint->id ), 'show_submissions_delete_endpoint_' . (int) $endpoint->id ) ); ?>">Delete</a>
                         </td>
                     </tr>
                 <?php endforeach; ?>

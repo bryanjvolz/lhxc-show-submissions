@@ -78,7 +78,7 @@ class Show_Submissions_Import_Admin {
             return;
         }
 
-        $response = wp_remote_get( $endpoint->api_url );
+        $response = wp_safe_remote_get( $endpoint->api_url );
 
         if ( is_wp_error( $response ) ) {
             return;
@@ -110,10 +110,21 @@ class Show_Submissions_Import_Admin {
     }
 
     public function handle_post_requests() {
+        if ( ! is_admin() || ! isset( $_GET['page'] ) || 'show-submissions-import' !== $_GET['page'] ) {
+            return;
+        }
         if ( isset( $_POST['action'] ) && $_POST['action'] === 'add_endpoint' ) {
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_die( 'Permission denied.' );
+            }
+            check_admin_referer( 'show_submissions_add_endpoint' );
             $this->add_endpoint();
         }
         if ( isset( $_GET['action'] ) && $_GET['action'] === 'delete_endpoint' ) {
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_die( 'Permission denied.' );
+            }
+            check_admin_referer( 'show_submissions_delete_endpoint_' . absint( $_GET['id'] ?? 0 ) );
             $this->delete_endpoint();
         }
     }
@@ -145,7 +156,7 @@ class Show_Submissions_Import_Admin {
         $wpdb->delete( $table_name, array( 'id' => $id ) );
 
         // redirect back to the import page
-        wp_redirect( admin_url( 'admin.php?page=show-submissions-import' ) );
+        wp_safe_redirect( admin_url( 'admin.php?page=show-submissions-import' ) );
         exit;
     }
 

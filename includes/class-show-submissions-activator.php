@@ -15,6 +15,7 @@ class Show_Submissions_Activator {
             venue_address text NOT NULL,
             show_date date NOT NULL,
             door_time time NOT NULL,
+            time_zone varchar(64) NOT NULL DEFAULT '',
             music_start_time time NOT NULL,
             performers text NOT NULL,
             door_price decimal(10,2) NOT NULL,

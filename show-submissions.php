@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name: LHxC Show Submissions
+ * Plugin Name: LHxC
  * Plugin URI: https://www.louisvillehardcore.com/
  * Description: A submission system for show bookings with flyer upload and administration.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Bryan Volz
  * Author URI: https://www.louisvillehardcore.com/
  * Text Domain: show-submissions
@@ -27,6 +27,7 @@ define( 'SHOW_SUBMISSIONS_HOLDING_DIR', SHOW_SUBMISSIONS_PATH . 'holding/' );
 // Include required files
 require_once SHOW_SUBMISSIONS_PATH . 'includes/class-show-submissions-activator.php';
 require_once SHOW_SUBMISSIONS_PATH . 'includes/class-show-submissions-deactivator.php';
+require_once SHOW_SUBMISSIONS_PATH . 'includes/class-show-submissions-images.php';
 require_once SHOW_SUBMISSIONS_PATH . 'includes/class-show-submissions-block.php';
 require_once SHOW_SUBMISSIONS_PATH . 'includes/class-show-submissions-admin.php';
 require_once SHOW_SUBMISSIONS_PATH . 'includes/class-show-submissions-import-admin.php';
